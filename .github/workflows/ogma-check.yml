@@ -1,0 +1,40 @@
+name: Ogma monitor acceptance
+on:
+  push:
+    branches: [verify/ogma-boundaries]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Pin candidate and parent
+        run: |
+          set -eu
+          git checkout --detach 06f9cb095629f1a473fb521e0cc098385fba87e2
+          test "$(git rev-parse HEAD^)" = ef4918f96e1f8722e937305a6cf11c98ebfefe2f
+          git diff --check HEAD^ HEAD
+          git diff --stat HEAD^ HEAD
+      - name: Generate and test with the demo Dockerfile
+        working-directory: curiosity_rover_ogma
+        run: |
+          set -euo pipefail
+          docker build --progress=plain --output type=local,dest=./monitor . 2>&1 | tee ../build.log
+          cd monitor/copilot/src
+          cat copilot.c
+          sha256sum copilot.c copilot.h copilot_types.h
+          clang++ -std=c++17 -I. ../../../test_monitor.cpp -o /tmp/check
+          /tmp/check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate
+          path: |
+            curiosity_rover_ogma/monitor
+            build.log
