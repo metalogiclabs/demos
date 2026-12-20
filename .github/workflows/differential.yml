@@ -1,0 +1,75 @@
+name: Differential generated monitor replay
+on:
+  push:
+    branches: [verify/ogma-194]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 06f9cb095629f1a473fb521e0cc098385fba87e2
+          path: original
+          persist-credentials: false
+      - name: Verify the amended source and issue reference
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD^)" = 9a48276a151a714dfd703828495f127612b78298
+          test "$(git rev-parse HEAD^^)" = ef4918f96e1f8722e937305a6cf11c98ebfefe2f
+          git log -1 --format=%s HEAD^ | grep -F '#194'
+          git rev-parse HEAD^ HEAD^^ HEAD^{tree} 'HEAD^1^{tree}'
+          test "$(git rev-parse 'HEAD^1^{tree}')" = "$(git -C original rev-parse 'HEAD^{tree}')"
+          git diff --check HEAD^^ HEAD^
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50561301542
+          name: monitor
+          path: /tmp/baseline
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50561435838
+          name: candidate
+          path: /tmp/candidate
+      - name: Compare generated sources and independently check binary64 verdicts
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 9a48276a151a714dfd703828495f127612b78298
+          src=curiosity_rover_ogma/monitor/copilot/src
+          for file in copilot.c copilot.h copilot_types.h; do
+            sha256sum /tmp/{baseline,candidate}/$src/$file
+            cmp /tmp/{baseline,candidate}/$src/$file
+          done
+          for variant in baseline candidate; do
+            dir=/tmp/$variant/$src
+            grep -F 'pose.pose.position.x' "$dir/copilot_monitor.cpp"
+            for compiler in g++ clang++; do
+              "$compiler" -std=c++17 -I"$dir" -O2 -fsanitize=undefined -fno-sanitize-recover=all .github/drive.cpp -o "/tmp/$variant-$compiler"
+              "$compiler" -std=c++17 -I"$dir" curiosity_rover_ogma/test_monitor.cpp -o /tmp/smoke
+              /tmp/smoke
+            done
+          done
+          python3 .github/oracle.py /tmp/{baseline,candidate}-{g++,clang++}
+      - name: Require the acceptance test to reject deliberately changed monitor copies
+        run: |
+          set -euo pipefail
+          src=/tmp/candidate/curiosity_rover_ogma/monitor/copilot/src
+          mkdir /tmp/changed
+          cp "$src"/*.h /tmp/changed/
+          for edit in 's/<=/</' 's/(fabs)//' 's/2\.5/2.6/' 's/2\.5/2.4/' 's/{(handlerKeepRoverInCheck)();}/{handlerKeepRoverInCheck();handlerKeepRoverInCheck();}/'; do
+            sed "$edit" "$src/copilot.c" > /tmp/changed/copilot.c
+            ! cmp -s "$src/copilot.c" /tmp/changed/copilot.c || exit 1
+            g++ -std=c++17 -I/tmp/changed curiosity_rover_ogma/test_monitor.cpp -o /tmp/changed/check
+            rc=0
+            /tmp/changed/check 2> /tmp/actual || rc=$?
+            test "$rc" = 1
+            grep 'expected .* violations, got' /tmp/actual
+          done
