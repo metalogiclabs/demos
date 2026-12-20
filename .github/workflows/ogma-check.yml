@@ -1,0 +1,32 @@
+name: Native Ogma export
+on:
+  push:
+    branches: [verify/ogma-export]
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Build only the monitor generator
+        working-directory: curiosity_rover_ogma
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = ef4918f96e1f8722e937305a6cf11c98ebfefe2f
+          git checkout --detach HEAD^
+          git rev-parse HEAD
+          docker build --progress=plain --output type=local,dest=./monitor . 2>&1 | tee ../build.log
+          find monitor -type f | sort
+          cat monitor/copilot/src/*.[ch]
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: monitor
+          path: |
+            curiosity_rover_ogma/monitor
+            build.log
