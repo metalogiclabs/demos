@@ -25,7 +25,10 @@ int main() {
     std::cout << std::setprecision(17);
     while (std::cin >> x[0]) {
         for(int i=1;i<9;i++) if(!(std::cin >> x[i])) return 1;
-        std::cout << disk(x,x+3,x+6) << std::endl;
+        double radius;
+        if(!(std::cin >> radius)) return 1;
+        Eigen::Vector3d sc(x), sun(x+3), planet(x+6);
+        std::cout << computePercentIllumination(radius, sun-sc, sc-planet) << std::endl;
     }
 }
 """)

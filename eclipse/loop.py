@@ -1,7 +1,6 @@
 """Feed the compiled disk routine into the stock simulation before CSS reads it."""
 import ctypes as ct
 import gc
-import json
 import sys
 
 import numpy as np
@@ -35,9 +34,9 @@ class Disk(sysModel.SysModel):
         earth = self.earth.read().PositionVector
         old = self.light.read()
         value = disk(vec(*sc), vec(*sun), vec(*earth))
-        if value != old.illuminationFactor:
-            self.changes.append((int(time//10**9), old.illuminationFactor, value))
-            old.illuminationFactor = value
+        if value != old.shadowFactor:
+            self.changes.append((int(time//10**9), old.shadowFactor, value))
+            old.shadowFactor = value
             self.light.write(old, time, self.moduleID)
 
 
