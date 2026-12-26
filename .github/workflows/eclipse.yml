@@ -1,63 +1,20 @@
-name: Eclipse trajectory
+name: Native eclipse
 on:
   push:
     branches: [ci/eclipse-boundary]
 permissions:
   contents: read
-  actions: read
 jobs:
-  disks:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/checkout@v6
-        with:
-          repository: AVSLab/basilisk
-          ref: c6470606cb74641eeec80c9bd4dae344cdaa9fd6
-          path: b
-          sparse-checkout: |
-            src/simulation/environment/eclipse
-            src/architecture/utilities
-      - uses: actions/download-artifact@v7
-        with:
-          github-token: ${{ github.token }}
-          run-id: 51968792017
-          path: runs
-      - run: |
-          python3 -m pip install mpmath
-          python3 -u eclipse/oracle.py
-      - run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y libeigen3-dev g++-aarch64-linux-gnu g++-riscv64-linux-gnu qemu-user
-          python3 eclipse/extract.py > stock.cpp
-          git -C b apply ../eclipse/visible.patch
-          python3 eclipse/extract.py > fixed.cpp
-          for pair in x86:g++ arm:aarch64-linux-gnu-g++ rv:riscv64-linux-gnu-g++; do
-            for variant in stock fixed; do
-              ${pair#*:} -std=c++17 -O3 -static -I/usr/include/eigen3 -Ib/src "$variant.cpp" -o "${pair%:*}-$variant"
-            done
-          done
-          python3 -u eclipse/check.py
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: geometry
-          path: |
-            records.json
-            tested.json
-            Certificate.lean
-            *.cpp
-      - run: |
-          curl -fsSL --retry 3 https://github.com/leanprover/lean4/releases/download/v4.19.0/lean-4.19.0-linux.tar.zst | tar --zstd -xf -
-          lean-4.19.0-linux/bin/lean -DwarningAsError=true Certificate.lean
-  orbit:
+  native:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 110
     env:
       MPLBACKEND: Agg
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
     steps:
       - uses: actions/checkout@v6
       - uses: actions/checkout@v6
@@ -65,36 +22,41 @@ jobs:
           repository: AVSLab/basilisk
           ref: c6470606cb74641eeec80c9bd4dae344cdaa9fd6
           path: b
-          sparse-checkout: |
-            examples/BskSim
-            src/simulation/environment/eclipse
-            src/architecture/utilities
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
       - run: |
-          git -C b rev-parse HEAD
-          pip install 'bsk[all]==2.13.0' matplotlib
+          pip install -r b/requirements_dev.txt -r b/requirements.txt ninja
+          echo "PYTHONPATH=$PWD/b/dist3" >> "$GITHUB_ENV"
+      - working-directory: b
+        run: |
+          python conanfile.py --generator Ninja --buildProject False --buildTesting False --vizInterface False
+          cmake --build dist3 -j4 > ../compile.log 2>&1 || { tail -100 ../compile.log; exit 1; }
       - run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y libeigen3-dev
-          git -C b apply ../eclipse/visible.patch
-          python eclipse/extract.py > fixed.cpp
-          g++ -std=c++17 -O3 -fPIC -shared -I/usr/include/eigen3 -Ib/src fixed.cpp -o fixed.so
-          python -u eclipse/loop.py
+          python -c 'import Basilisk; print(Basilisk.__path__)'
+          python -m pytest -q eclipse/test_crescent.py --junitxml=red.xml || test $? = 1
+          python -c "from xml.etree import ElementTree as ET; f=ET.parse('red.xml').find('.//failure'); assert f is not None and 'assert ' in f.attrib['message']"
+          AXIS=1 python eclipse/search.py 0.9309738767315139 stock.npz
+      - working-directory: b
+        run: |
+          git apply ../eclipse/visible.patch
+          git diff --check
+          cmake --build dist3 -j4
+      - run: |
+          python -m pytest -q eclipse/test_crescent.py
+          python -m pytest -q b/src/simulation/environment/eclipse/_UnitTest/test_eclipse.py
+          for n in -3 -2 -1 0 1 4; do
+            dv=$(python -c "print(0.9309738767333329 + ($n)*2**-40)")
+            AXIS=1 python eclipse/search.py "$dv" "fixed$n.npz"
+          done
+          AXIS=1 python eclipse/search.py 0 fixed-base.npz
+          python -c "from Basilisk.simulation import eclipse; import pathlib; libs=[x for x in pathlib.Path('/proc/self/maps').read_text().splitlines() if 'simulationcore' in x.lower()]; print(libs); assert libs and all('/b/dist3/' in x for x in libs)"
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: ${{ matrix.os }}
-          path: "case*.npz"
-  compare:
-    needs: orbit
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v7
-        with:
-          pattern: ubuntu*
-          path: runs
-      - run: |
-          pip install numpy
-          python -u eclipse/compare_loop.py
+          path: |
+            *.npz
+            red.xml
+            compile.log
+            trials.jsonl
