@@ -14,19 +14,19 @@ jobs:
       matrix:
         include:
           - target: qemux86-64
-            artifact: 17197585349
-            digest: 130b51c4db44c779620182932f9d4c99ec84d857dffa4bc6990ebd8d5fb525a7
+            artifact: 17496819141
+            digest: 1bf827c4600867df24d9c5c55a555cd08e34b616f44e7977f7b94f70cc95aec1
           - target: qemuarm64
-            artifact: 17197091932
-            digest: 0ffd9ce88fa6f8defc23aaaa0a861a3fcd2e17c353d4c26706b85b27ca2af4fd
+            artifact: 17497339968
+            digest: 7e59fc32c76f5c5b4b2feed880663a697c9a546b835062020c030ff9a73da807
           - target: qemuriscv64
-            artifact: 17197600126
-            digest: 8aa21f9917bf3d9c8eedd8c8dc408ed13f605a55cf13cbc08b9c1bd5f9a31223
+            artifact: 17498095977
+            digest: fd478c378f87777078fc614f8c5cd58a536e10d3f62468b65d05da4f7e140051
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Verify SGL PR 81 image and generated monitor
+      - name: Verify SGL PR 86 image and generated monitor
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -3,9 +3,11 @@ import rclpy
 from nav_msgs.msg import Odometry
 from time import monotonic
 
+print("init")
 rclpy.init()
 tx = rclpy.create_node('position')
 rx = rclpy.create_node('monitor')
+print("nodes")
 topic = '/model/curiosity_mars_rover/odometry'
 pub = tx.create_publisher(Odometry, topic, 10)
 seen = []
@@ -18,20 +20,24 @@ while not pub.get_subscription_count():
 def deliver(lib, v):
     m = Odometry()
     m.pose.pose.position.x = v
+    if not bits: print("publish")
     pub.publish(m)
     end = monotonic() + 10
     while not seen:
         assert monotonic() < end
         rclpy.spin_once(rx, timeout_sec=0.1)
     assert seen == [v], seen
+    if not bits: print("received")
     bit = lib.alarm_bit(seen.pop())
     assert bit == (abs(v) > 2.5)
     return bit
 
 import os
+print("matched")
 cases = [tuple(map(float.fromhex, line.split())) for line in open('/cases.txt')]
 assert len(cases) == 116
 for mode in ('fast', 'off', 'explicit'):
+    print("loading", mode)
     lib = c.CDLL('/'+mode+'.so')
     lib.position.argtypes = [c.c_double]*3
     lib.position.restype = c.c_double

@@ -12,15 +12,16 @@ unzip -j candidate.zip '*/copilot.c' '*/copilot.h' '*/copilot_types.h'
 $cc --version
 for mode in fast off; do
   $cc -static -O2 -ffp-contract=$mode probe.c copilot.c -lm -o probe-$mode
-  $cc -O2 -ffp-contract=$mode -shared -fPIC probe.c copilot.c -lm -o $mode.so
+  $cc -O2 -ffp-contract=$mode -shared -Wl,-Bsymbolic -fPIC probe.c copilot.c -lm -o $mode.so
 done
-$cc -O2 -DEXPLICIT -shared -fPIC probe.c copilot.c -lm -o explicit.so
+$cc -O2 -DEXPLICIT -shared -Wl,-Bsymbolic -fPIC probe.c copilot.c -lm -o explicit.so
 python3 oracle.py
 chmod +x guest.sh
 for f in guest.sh probe-fast probe-off fast.so off.so explicit.so replay.py cases.txt; do
   debugfs -w -R "write $f /$f" root.img
 done
 timeout 150 qemu-system-$arch $machine $disk -m 1024 -nic none -display none -serial stdio -no-reboot -kernel "$kernel" -append "root=/dev/$root rw console=$console init=/guest.sh panic=1 loglevel=5" > serial.log 2>&1 || true
-tail -70 serial.log
+tail -110 serial.log
 grep -q '^ROS_PASS' serial.log
 grep -q '^COUNT 116' serial.log && ! grep -q PROBE_FAILED serial.log
+! grep -q CYCLONE_FAILED serial.log
