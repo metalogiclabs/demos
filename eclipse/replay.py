@@ -17,4 +17,7 @@ for p in sorted(Path('.').glob('*.npz')):
         diff=abs(v[:-1]-np.c_[d['sun'],d['error']][1:])
         print(p,arch,'peak vs next recorded sample',diff.max(axis=0))
         assert np.array_equal(np.any(v[:-1,:3]!=0,axis=1),np.any(d['sun'][1:]!=0,axis=1))
+        guidance=np.any(v[:-1,3:]!=0,axis=1)
+        print(p,arch,'guidance at exit',guidance[2776],v[2776])
+        assert np.array_equal(guidance,np.any(d['error'][1:]!=0,axis=1))
     np.savez(str(p)+'.replay',**values)
