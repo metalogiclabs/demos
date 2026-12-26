@@ -4,50 +4,35 @@ on:
     branches: [ci/eclipse-boundary]
 permissions:
   contents: read
-  actions: read
 jobs:
-  messages:
+  candidate:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - uses: actions/checkout@v6
         with:
           repository: AVSLab/basilisk
-          ref: c6470606cb74641eeec80c9bd4dae344cdaa9fd6
+          ref: 2d6345338c0db24c8c964868e2b320b32d4c5f5e
           path: b
           sparse-checkout: |
-            src/architecture
+            docs
             src/simulation/environment/eclipse
-      - uses: actions/download-artifact@v7
-        with:
-          github-token: ${{ github.token }}
-          run-id: 51969787958
-          name: geometry
-          path: reference
-      - run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y libeigen3-dev g++-aarch64-linux-gnu g++-riscv64-linux-gnu qemu-user
-          flags="-O3 -ffunction-sections -fdata-sections -I/usr/include/eigen3 -Ib/src"
-          arch=b/src/architecture
-          for pair in x86:g arm:aarch64-linux-gnu-g rv:riscv64-linux-gnu-g; do
-            name=${pair%:*}
-            tool=${pair#*:}
-            mkdir "$name"
-            ${tool}cc $flags -c $arch/utilities/linearAlgebra.c -o "$name/linear.o"
-            for f in eclipse/messages.cpp $arch/_GeneralModuleFiles/sys_model.cpp $arch/utilities/{moduleIdGenerator/moduleIdGenerator,avsEigenSupport,bskLogging}.cpp; do
-              ${tool}++ $flags -std=c++17 -c "$f" -o "$name/$(basename "$f").o"
-            done
-          done
-          for version in stock fixed; do
-            if [ "$version" = fixed ]; then git -C b apply ../eclipse/visible.patch; fi
-            for pair in x86:g arm:aarch64-linux-gnu-g rv:riscv64-linux-gnu-g; do
-              name=${pair%:*}
-              tool=${pair#*:}
-              ${tool}++ $flags -std=c++17 -static -Wl,--gc-sections "$name"/*.o b/src/simulation/environment/eclipse/eclipse.cpp -o "$name-$version"
-            done
-          done
-          python3 eclipse/messages.py
+      - working-directory: b
+        run: |
+          git apply --index ../eclipse/crescent.patch
+          git diff --cached --check
+          git diff --cached --stat
+          make -C docs snippets
+          python3 - <<'PY'
+          import ast
+          from pathlib import Path
+          def test(file):
+              tree = ast.parse(Path(file).read_text())
+              return ast.dump(next(n for n in tree.body if getattr(n,'name',None)=='test_visible_crescent'))
+          assert test('../eclipse/test_crescent.py') == test('src/simulation/environment/eclipse/_UnitTest/test_eclipse.py')
+          PY
+          git apply --reverse --check ../eclipse/visible.patch
       - uses: actions/upload-artifact@v7
         with:
-          name: public-interface
-          path: results.json
+          name: candidate
+          path: eclipse/crescent.patch

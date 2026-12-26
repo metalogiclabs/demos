@@ -1,0 +1,55 @@
+name: Eclipse module replay
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/eclipse-boundary]
+    paths: [eclipse/visible.patch, eclipse/messages.cpp, eclipse/messages.py]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  messages:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: AVSLab/basilisk
+          ref: c6470606cb74641eeec80c9bd4dae344cdaa9fd6
+          path: b
+          sparse-checkout: |
+            src/architecture
+            src/simulation/environment/eclipse
+      - uses: actions/download-artifact@v7
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51969787958
+          name: geometry
+          path: reference
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libeigen3-dev g++-aarch64-linux-gnu g++-riscv64-linux-gnu qemu-user
+          flags="-O3 -ffunction-sections -fdata-sections -I/usr/include/eigen3 -Ib/src"
+          arch=b/src/architecture
+          for pair in x86:g arm:aarch64-linux-gnu-g rv:riscv64-linux-gnu-g; do
+            name=${pair%:*}
+            tool=${pair#*:}
+            mkdir "$name"
+            ${tool}cc $flags -c $arch/utilities/linearAlgebra.c -o "$name/linear.o"
+            for f in eclipse/messages.cpp $arch/_GeneralModuleFiles/sys_model.cpp $arch/utilities/{moduleIdGenerator/moduleIdGenerator,avsEigenSupport,bskLogging}.cpp; do
+              ${tool}++ $flags -std=c++17 -c "$f" -o "$name/$(basename "$f").o"
+            done
+          done
+          for version in stock fixed; do
+            if [ "$version" = fixed ]; then git -C b apply ../eclipse/visible.patch; fi
+            for pair in x86:g arm:aarch64-linux-gnu-g rv:riscv64-linux-gnu-g; do
+              name=${pair%:*}
+              tool=${pair#*:}
+              ${tool}++ $flags -std=c++17 -static -Wl,--gc-sections "$name"/*.o b/src/simulation/environment/eclipse/eclipse.cpp -o "$name-$version"
+            done
+          done
+          python3 eclipse/messages.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: public-interface
+          path: results.json

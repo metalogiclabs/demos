@@ -1,0 +1,64 @@
+name: Eclipse source build
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/eclipse-boundary]
+    paths: [eclipse/visible.patch, eclipse/test_crescent.py]
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 110
+    env:
+      MPLBACKEND: Agg
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: AVSLab/basilisk
+          ref: c6470606cb74641eeec80c9bd4dae344cdaa9fd6
+          path: b
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: |
+          pip install -r b/requirements_dev.txt -r b/requirements.txt ninja
+          echo "PYTHONPATH=$PWD/b/dist3" >> "$GITHUB_ENV"
+      - working-directory: b
+        run: |
+          python conanfile.py --generator Ninja --buildProject False --buildTesting False --vizInterface False
+          cmake --build dist3 -j4 > ../compile.log 2>&1 || { tail -100 ../compile.log; exit 1; }
+      - run: |
+          python -c 'import Basilisk; print(Basilisk.__path__)'
+          python -m pytest -q eclipse/test_crescent.py --junitxml=red.xml || test $? = 1
+          python -c "from xml.etree import ElementTree as ET; f=ET.parse('red.xml').find('.//failure'); assert f is not None and 'assert ' in f.attrib['message']"
+          AXIS=1 python eclipse/search.py 0.9309738767315139 stock.npz
+      - working-directory: b
+        run: |
+          git apply ../eclipse/visible.patch
+          git diff --check
+          cmake --build dist3 -j4
+      - run: |
+          python -m pytest -q eclipse/test_crescent.py
+          python -m pytest -q b/src/simulation/environment/eclipse/_UnitTest/test_eclipse.py
+          for n in -3 -2 -1 0 1 4; do
+            dv=$(python -c "print(0.9309738767333329 + ($n)*2**-40)")
+            AXIS=1 python eclipse/search.py "$dv" "fixed$n.npz"
+          done
+          AXIS=1 python eclipse/search.py 0 fixed-base.npz
+          python -c "from Basilisk.simulation import eclipse; import pathlib; libs=[x for x in pathlib.Path('/proc/self/maps').read_text().splitlines() if 'simulationcore' in x.lower()]; print(libs); assert libs and all('/b/dist3/' in x for x in libs)"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.os }}
+          path: |
+            *.npz
+            red.xml
+            compile.log
+            trials.jsonl
