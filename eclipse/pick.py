@@ -3,6 +3,12 @@ from pathlib import Path
 def read(isa,axis):
     path=Path('trials')/('ubuntu-24.04'+isa+'-'+str(axis))/'trials.jsonl'
     rows=[json.loads(r) for r in path.read_text().splitlines()]
+    if axis==1:
+        local=path.parent.with_name('ubuntu-24.04'+isa+'-local')/'trials.jsonl'
+        sweep=[json.loads(r) for r in local.read_text().splitlines()]
+        assert sweep[0]['vx']==rows[0]['vx']
+        assert [r['vx'] for r in sweep[1:]]==[-4159.460816636232+i*2**-40 for i in range(-32,33)]
+        rows.extend(sweep)
     assert rows[0]['dv']==0
     for row in rows:
         assert row['vx']==rows[0]['vx']+row['dv']
@@ -38,4 +44,10 @@ src+='def measured : List Probe := ['+',\n'.join(map(term,paired))+']\n'
 src+=f'def best : Probe := {term(hits[0])}\n'
 src+='theorem attained : best ∈ measured := by decide\n#print axioms attained\n'
 src+='theorem minimum : best.x86 ≠ best.arm ∧ (∀ p ∈ measured, p.x86 ≠ p.arm → best.ticks ≤ p.ticks) := by\n  exact ⟨by decide, bound_sound measured best.ticks (by decide)⟩\n#print axioms minimum\n'
+window=[r for r in paired if r[1]==1 and abs(r[0]-16377865641984)<=512]
+assert len(window)==65
+print('local offsets with disagreement',[(r[0]-16377865641984)//16 for r in window if r[-2]!=r[-1]])
+src+='def window : List Probe := ['+',\n'.join(map(term,window))+']\n'
+src+='theorem coverage : window.map Probe.ticks = (List.range 65).map (fun i => 16377865641472 + 16*i) := by decide\n'
+src+='theorem local_minimum : best ∈ window ∧ (∀ p ∈ window, p.x86 ≠ p.arm → best.ticks ≤ p.ticks) := by\n  exact ⟨by decide, bound_sound window best.ticks (by decide)⟩\n#print axioms coverage\n#print axioms local_minimum\n'
 Path('Certificate.lean').write_text(src)

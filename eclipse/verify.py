@@ -24,7 +24,7 @@ def norm(x):
 ticks, axis, dv, velocity, left, right = json.load(open('selected.json'))
 hosts = ['ubuntu-24.04', 'ubuntu-24.04-arm']
 initial = ['position', 'velocity', 'rate', 'attitude', 'wheel']
-for case in ['base', 'near', 'far', 'hit']:
+for case in ['base', 'near', 'far', 'reverse', 'hit']:
     a, b = [load(host, case) for host in hosts]
     for key in initial:
         assert np.array_equal(a[key][0], b[key][0]), key
@@ -47,6 +47,9 @@ for case in ['base', 'near', 'far', 'hit']:
         perigee = h @ h / (mu * (1 + e))
         print('initial', r, v, 'eccentricity', e, 'perigee m', perigee)
         assert e < 1 and perigee > 6700000
+    if case != 'base':
+        offset = {'near': -1, 'far': 3, 'reverse': 2, 'hit': 0}[case]
+        assert a['velocity'][0,axis] == velocity + offset*2**-40
     x, y = [quaternion(d['attitude']) for d in (a, b)]
     angles = 4*np.arcsin(np.minimum(norm(x-y), norm(x+y))/2)
     print(case, 'peak attitude deg', np.degrees(angles.max()))
@@ -59,6 +62,8 @@ for case in ['base', 'near', 'far', 'hit']:
         print(key, 'disagreements', different)
         if case == 'hit':
             assert (p[2777], q[2777]) == (left, right) and left != right
+        elif case == 'reverse':
+            assert (p[2777], q[2777]) == (right, left)
         else:
             assert not different.size
     for d in (a, b):
