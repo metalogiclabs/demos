@@ -1,0 +1,86 @@
+diff -urN a/docs/source/Support/bskKnownIssuesSnippets/sunSafePoint-minimum.rst b/docs/source/Support/bskKnownIssuesSnippets/sunSafePoint-minimum.rst
+--- a/docs/source/Support/bskKnownIssuesSnippets/sunSafePoint-minimum.rst	1970-01-01 12:00:00.000000000 +1200
++++ b/docs/source/Support/bskKnownIssuesSnippets/sunSafePoint-minimum.rst	2026-12-27 03:02:35.573587776 +1300
+@@ -0,0 +1 @@
++- In Basilisk 2.13.0, :ref:`sunSafePoint` can command the search rate when the measured Sun direction has exactly the minimum positive magnitude. The fix includes equality and rounds the squared components separately for the visibility decision. On affected versions, avoid relying on equality at the threshold.
+diff -urN a/docs/source/Support/bskReleaseNotesSnippets/sunSafePoint-minimum.rst b/docs/source/Support/bskReleaseNotesSnippets/sunSafePoint-minimum.rst
+--- a/docs/source/Support/bskReleaseNotesSnippets/sunSafePoint-minimum.rst	1970-01-01 12:00:00.000000000 +1200
++++ b/docs/source/Support/bskReleaseNotesSnippets/sunSafePoint-minimum.rst	2026-12-27 03:02:35.320837691 +1300
+@@ -0,0 +1 @@
++- Updated :ref:`sunSafePoint` to track at a positive ``minUnitMag`` boundary and keep a zero vector in search mode.
+diff -urN a/src/fswAlgorithms/attGuidance/sunSafePoint/_UnitTest/test_sunSafePoint.py b/src/fswAlgorithms/attGuidance/sunSafePoint/_UnitTest/test_sunSafePoint.py
+--- a/src/fswAlgorithms/attGuidance/sunSafePoint/_UnitTest/test_sunSafePoint.py	2026-12-27 03:02:34.546207879 +1300
++++ b/src/fswAlgorithms/attGuidance/sunSafePoint/_UnitTest/test_sunSafePoint.py	2026-12-27 03:02:34.546207879 +1300
+@@ -297,6 +297,40 @@
+     return [testFailCount, ''.join(testMessages)]
+ 
+ 
++@pytest.mark.parametrize("minimum, vector, tracking", [
++    (0.0, [0.0, 0.0, 0.0], False),
++    (0.1, [np.nextafter(0.1, 0.0), 0.0, 0.0], False),
++    (0.1, [0.1, 0.0, 0.0], True),
++    (0.1, [np.nextafter(0.1, 1.0), 0.0, 0.0], True),
++    # Fusing the first square into the sum rounds the norm one step below 0.1.
++    (0.1, [float.fromhex("0x1.99920ccb8ddb7p-4"), float.fromhex("0x1.3a92a30553261p-10"), 0.0], True),
++])
++def test_minimum_magnitude(minimum, vector, tracking):
++    """Track at the positive minimum and search when the direction is unavailable."""
++    sim = SimulationBaseClass.SimBaseClass()
++    process = sim.CreateNewProcess("process")
++    process.addTask(sim.CreateNewTask("task", mc.sec2nano(0.5)))  # [s]
++    module = sunSafePoint.sunSafePoint()
++    module.sHatBdyCmd = [0.0, 0.0, 1.0]  # [-]
++    module.minUnitMag = minimum
++    module.smallAngle = 0.01 * mc.D2R  # [rad]
++    module.omega_RN_B = [0.0, 0.0, 0.1]  # [rad/s]
++    data = messaging.NavAttMsgPayload()
++    data.vehSunPntBdy = vector
++    sun = messaging.NavAttMsg().write(data)
++    imu = messaging.NavAttMsg().write(messaging.NavAttMsgPayload())
++    module.sunDirectionInMsg.subscribeTo(sun)
++    module.imuInMsg.subscribeTo(imu)
++    log = module.attGuidanceOutMsg.recorder()
++    sim.AddModelToTask("task", module)
++    sim.AddModelToTask("task", log)
++    sim.InitializeSimulation()
++    sim.ConfigureStopTime(0)
++    sim.ExecuteSimulation()
++    np.testing.assert_array_equal(log.omega_RN_B[0], [0.0, 0.0, 0.0 if tracking else 0.1])
++    assert bool(np.linalg.norm(log.sigma_BR[0]) > 0.0) == tracking
++
++
+ #
+ # This statement below ensures that the unitTestScript can be run as a
+ # stand-along python script
+diff -urN a/src/fswAlgorithms/attGuidance/sunSafePoint/sunSafePoint.c b/src/fswAlgorithms/attGuidance/sunSafePoint/sunSafePoint.c
+--- a/src/fswAlgorithms/attGuidance/sunSafePoint/sunSafePoint.c	2026-12-27 03:02:34.814350537 +1300
++++ b/src/fswAlgorithms/attGuidance/sunSafePoint/sunSafePoint.c	2026-12-27 03:02:34.814350537 +1300
+@@ -111,7 +111,13 @@
+ 
+     /*! - Compute the current error vector if it is valid*/
+     sNorm = v3Norm(navMsg.vehSunPntBdy);
+-    if (sNorm > configData->minUnitMag) {
++    /* Round each square before summation so contraction cannot change visibility. */
++    const double *v = navMsg.vehSunPntBdy;
++    volatile double xx = v[0] * v[0];
++    volatile double yy = v[1] * v[1];
++    volatile double zz = v[2] * v[2];
++    const double magnitude = sqrt(xx + yy + zz);
++    if (magnitude > 0.0 && magnitude >= configData->minUnitMag) {
+         /* a good sun direction vector is available */
+         ctSNormalized = v3Dot(configData->sHatBdyCmd, navMsg.vehSunPntBdy) / sNorm;
+         ctSNormalized = fabs(ctSNormalized) > 1.0 ? ctSNormalized / fabs(ctSNormalized) : ctSNormalized;
+diff -urN a/src/fswAlgorithms/attGuidance/sunSafePoint/sunSafePoint.rst b/src/fswAlgorithms/attGuidance/sunSafePoint/sunSafePoint.rst
+--- a/src/fswAlgorithms/attGuidance/sunSafePoint/sunSafePoint.rst	2026-12-27 03:02:35.068157564 +1300
++++ b/src/fswAlgorithms/attGuidance/sunSafePoint/sunSafePoint.rst	2026-12-27 03:02:35.068157564 +1300
+@@ -3,6 +3,10 @@
+ 
+ This module provides the attitude guidance output for a sun pointing mode.  This could be used for safe mode, or a power generation mode.  The input is the sun direction vector which does not have to be normalized, as well as the body rate information.  The output is the standard BSK attitude reference state message.  The sun direction measurement is cross with the desired body axis that is to point at the sun to create a principle rotation vector.  The dot product between these two vectors is used to extract the principal rotation angle.  With these a tracking error MRP state is computer.  The body rate tracking errors relative to the reference frame are set equal to the measured body rates to bring the vehicle to rest when pointing at the sun.  Thus, the reference angular rate and acceleration vectors relative to the inertial frame are nominally set to zero.  If the sun vector is not available, then the reference rate is set to a body-fixed value while the attitude tracking error is set to zero.
+ 
++A nonzero Sun direction is available when its magnitude is at least ``minUnitMag``.
++For this comparison the module rounds each squared component separately before
++summing. A zero vector is unavailable even when ``minUnitMag`` is zero.
++
+ The file
+ :download:`PDF Description </../../src/fswAlgorithms/attGuidance/sunSafePoint/_Documentation/Basilisk-sunSafePoint-20180427.pdf>`.
+ contains further information on this module's function, how to run it, as well as testing.

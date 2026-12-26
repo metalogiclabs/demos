@@ -20,25 +20,14 @@ jobs:
           ref: 3836875bac9d8161ab7fb6cd22cac6bc931b2036
           path: b
           persist-credentials: false
-          sparse-checkout: |
-            src/architecture
-            src/fswAlgorithms/attGuidance/sunSafePoint
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - run: pip install bsk==2.13.0 pytest
-      - run: cd sun && bash native.sh && python -u sim.py
-      - name: Confirm the released module fails the positive equality regression
+      - run: pip install bsk==2.13.0 bsk-sdk==2.13.0 pytest swig
+      - run: cd sun && python prepare.py && bash sdk.sh
+      - if: always() && matrix.os == 'ubuntu-24.04'
+        working-directory: b
         run: |
-          cd sun
-          cat ../b/src/fswAlgorithms/attGuidance/sunSafePoint/_UnitTest/test_sunSafePoint.py > test_candidate.py
-          printf '\n\n' >> test_candidate.py
-          cat regression.py >> test_candidate.py
-          python -m pytest test_candidate.py -k minimum_magnitude --junitxml=test.xml -q || test $? = 1
-          python - <<'PY'
-          import xml.etree.ElementTree as ET
-          tests=ET.parse('test.xml').findall('.//testcase')
-          assert len(tests)==5 and not any(t.find('error') is not None for t in tests)
-          assert tests[2].find('failure') is not None
-          assert all(tests[i].find('failure') is None for i in (0,1,3))
-          PY
+          pip install pre-commit
+          pre-commit run --files $(git diff --name-only)
+          make -C docs snippets
