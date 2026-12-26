@@ -5,46 +5,34 @@ on:
 permissions:
   contents: read
 jobs:
-  replay:
+  qualification:
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/checkout@v6
-        with:
-          repository: AVSLab/basilisk
-          ref: v2.13.0
-          path: b
-          sparse-checkout: |
-            src/architecture
-            src/fswAlgorithms/attDetermination/CSSEst
-            src/fswAlgorithms/attGuidance/sunSafePoint
-            examples/BskSim
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
       - working-directory: eclipse
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/metalogiclabs/demos/actions/artifacts/17917310088/zip -o trace.zip
-          echo '2bb6f16006da3e9a3b7345f70da6aebe224ad2ad01fb22dc1ea3ac5522e6a631  trace.zip' | sha256sum -c -
-          unzip -p trace.zip extra.npz > ubuntu-24.04.npz
-          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/metalogiclabs/demos/actions/artifacts/17916198394/zip -o trace.zip
-          echo '9615ecfd14c8375b450cedec52a42a350e0cecda2471b9aa7b1a5929ae9defe3  trace.zip' | sha256sum -c -
-          unzip -p trace.zip extra.npz > ubuntu-24.04-arm.npz
-          sudo apt-get update -qq
-          sudo apt-get install -y g++-aarch64-linux-gnu g++-riscv64-linux-gnu qemu-user
+          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/metalogiclabs/demos/actions/artifacts/17916203781/zip -o receipt.zip
+          echo '557f4e9f9704e2419025910f3d41bca05056dc8c6592f840609095dc06080564  receipt.zip' | sha256sum -c -
+          unzip -q receipt.zip -d results/ubuntu-24.04-arm
+          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/metalogiclabs/demos/actions/artifacts/17915704720/zip -o receipt.zip
+          echo '98d269c534099b66a5be430d58db7f05678d83c42ad652ec82c9066d77407646  receipt.zip' | sha256sum -c -
+          unzip -q receipt.zip -d results/ubuntu-24.04
+          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/metalogiclabs/demos/actions/artifacts/17917310088/zip -o receipt.zip
+          echo '2bb6f16006da3e9a3b7345f70da6aebe224ad2ad01fb22dc1ea3ac5522e6a631  receipt.zip' | sha256sum -c -
+          unzip -q receipt.zip -d check/ubuntu-24.04
+          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/metalogiclabs/demos/actions/artifacts/17916198394/zip -o receipt.zip
+          echo '9615ecfd14c8375b450cedec52a42a350e0cecda2471b9aa7b1a5929ae9defe3  receipt.zip' | sha256sum -c -
+          unzip -q receipt.zip -d check/ubuntu-24.04-arm
+          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/metalogiclabs/demos/actions/artifacts/17917346198/zip -o receipt.zip
+          echo 'e54cba686dd45b6b30acd9d699448d67397bacac46687cb7ba7d0bbb713f07ad  receipt.zip' | sha256sum -c -
+          unzip -q receipt.zip -d replay
+      - working-directory: eclipse
+        run: |
           pip install numpy
-          for pair in x86:g arm:aarch64-linux-gnu-g rv:riscv64-linux-gnu-g; do
-            arch=${pair%:*}
-            tool=${pair#*:}
-            cmake -S . -B "$arch" -DCMAKE_C_COMPILER=${tool}cc -DCMAKE_CXX_COMPILER=${tool}++ -DCMAKE_BUILD_TYPE=Release
-            cmake --build "$arch" -j4
-          done
-          python replay.py
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: replay
-          path: eclipse/*.replay.npz
+          python compare.py
+          python certify.py
+          git diff --exit-code -- Checked.lean
+          curl -fsSL --retry 3 https://github.com/leanprover/lean4/releases/download/v4.19.0/lean-4.19.0-linux.tar.zst | tar --zstd -xf -
+          lean-4.19.0-linux/bin/lean -DwarningAsError=true Checked.lean
