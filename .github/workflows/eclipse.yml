@@ -4,15 +4,10 @@ on:
     branches: [ci/eclipse-boundary]
 permissions:
   contents: read
+  actions: read
 jobs:
-  orbit:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.os }}
-    env:
-      MPLBACKEND: Agg
+  disks:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - uses: actions/checkout@v6
@@ -20,17 +15,38 @@ jobs:
           repository: AVSLab/basilisk
           ref: c6470606cb74641eeec80c9bd4dae344cdaa9fd6
           path: b
-          sparse-checkout: examples/BskSim
-      - uses: actions/setup-python@v6
+          sparse-checkout: |
+            src/simulation/environment/eclipse
+            src/architecture/utilities
+      - uses: actions/download-artifact@v7
         with:
-          python-version: '3.11'
+          github-token: ${{ github.token }}
+          run-id: 51968792017
+          path: runs
       - run: |
-          git -C b rev-parse HEAD
-          pip install 'bsk[all]==2.13.0' matplotlib
+          python3 -m pip install mpmath
+          python3 -u eclipse/oracle.py
       - run: |
-          python -u eclipse/geometry.py
-          git -C b diff --exit-code
+          sudo apt-get update -qq
+          sudo apt-get install -y libeigen3-dev g++-aarch64-linux-gnu g++-riscv64-linux-gnu qemu-user
+          python3 eclipse/extract.py > stock.cpp
+          git -C b apply ../eclipse/visible.patch
+          python3 eclipse/extract.py > fixed.cpp
+          for pair in x86:g++ arm:aarch64-linux-gnu-g++ rv:riscv64-linux-gnu-g++; do
+            for variant in stock fixed; do
+              ${pair#*:} -std=c++17 -O3 -static -I/usr/include/eigen3 -Ib/src "$variant.cpp" -o "${pair%:*}-$variant"
+            done
+          done
+          python3 -u eclipse/check.py
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
-          name: ${{ matrix.os }}
-          path: geometry.jsonl
+          name: geometry
+          path: |
+            records.json
+            tested.json
+            Certificate.lean
+            *.cpp
+      - run: |
+          curl -fsSL --retry 3 https://github.com/leanprover/lean4/releases/download/v4.19.0/lean-4.19.0-linux.tar.zst | tar --zstd -xf -
+          lean-4.19.0-linux/bin/lean -DwarningAsError=true Certificate.lean
