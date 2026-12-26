@@ -58,3 +58,25 @@ theorem witness :
 #print axioms minimum
 #print axioms one_bit
 #print axioms witness
+
+-- With identical operands the extra observation can be omitted precisely
+-- when both permitted evaluation paths yield the same decision.
+def verdict (t split fused : Nat) (mode : Bool) :=
+  alarm t (if mode then fused else split)
+
+theorem need_mode {α : Type} (t split fused : Nat) (obs : Bool → α) :
+    (∃ d : α → Bool, ∀ m, d (obs m) = verdict t split fused m) ↔
+    alarm t split = alarm t fused ∨ obs false ≠ obs true := by
+  constructor
+  · rintro ⟨d, hd⟩
+    by_cases h : obs false = obs true
+    · left
+      exact (hd false).symm.trans ((congrArg d h).trans (hd true))
+    · exact Or.inr h
+  · classical
+    rintro (same | sep)
+    · exact ⟨fun _ => alarm t split, by intro m; cases m; exact rfl; exact same⟩
+    · refine ⟨fun a => if a = obs true then alarm t fused else alarm t split, ?_⟩
+      intro m
+      cases m <;> simp [verdict, sep]
+#print axioms need_mode

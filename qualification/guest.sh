@@ -9,7 +9,8 @@ ip link set lo up || ifconfig lo up
 uname -a
 /probe-fast && /probe-off || echo PROBE_FAILED
 find /usr /opt -name 'rclpy' -o -name 'setup.sh' -o -name 'librcl.so'
-export AMENT_PREFIX_PATH=/usr:/opt/ros/jazzy LD_LIBRARY_PATH=/usr/lib:/opt/ros/jazzy/lib PYTHONPATH=/opt/ros/jazzy/lib/python3.12/site-packages
+export AMENT_PREFIX_PATH=/usr:/opt/ros/spaceros LD_LIBRARY_PATH=/usr/lib:/opt/ros/spaceros/lib PYTHONPATH=/opt/ros/spaceros/lib/python3.12/site-packages
+export ROS_DISTRO=jazzy ROS_VERSION=2 ROS_PYTHON_VERSION=3
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 python3 -u /replay.py
 echo ROS_DONE
