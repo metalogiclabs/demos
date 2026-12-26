@@ -23,3 +23,8 @@ for mode in ['original','repaired']:
     for i in mismatches[:2]: print(i,inputs[i],rows[i])
     Path(mode+'.bits').write_text(''.join(bits))
     if mode=='repaired': assert not mismatches
+def messages(mode):
+    return [row.split()[1:] for row in raw.split('BEGIN '+mode+'\n')[1].split('END '+mode)[0].splitlines()]
+for a,b in zip(messages('original'),messages('repaired')):
+    if a[0]==b[0]:
+        assert a==b

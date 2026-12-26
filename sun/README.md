@@ -17,7 +17,7 @@ This is module qualification, not a complete Basilisk simulation or flight test.
 
 Assumed policy: preserve the strict comparison after separately rounded
 binary64 multiplies, ordered adds and square root. prepare.py changes just
-this norm evaluation. Compare original/sunSafePoint.c with repaired/sunSafePoint.c
+the visibility guard, retaining the original norm for steering. Compare original/sunSafePoint.c with repaired/sunSafePoint.c
 after running. The reference is a compatibility choice, not a requirement
 that real-valued norms just above 0.1 must be classified as visible.
 

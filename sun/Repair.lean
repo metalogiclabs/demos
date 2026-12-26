@@ -73,3 +73,15 @@ theorem minimum (f : Plan) : stable f ↔ f.x ∧ f.y ∧ f.z := by
     rfl
 #print axioms boundary
 #print axioms minimum
+
+-- For a fixed input, keep the existing two branch payloads intact.
+-- A valid repair must change every disagreeing mode. This selector
+-- changes no payload when the original mode was already correct.
+def selectMsg {α : Type} (searchMsg trackMsg : α) (s : Bool) :=
+  if s then searchMsg else trackMsg
+
+theorem least_change {α : Type} (s t : α) (distinct : s ≠ t)
+    (old required : Bool) :
+    selectMsg s t old ≠ selectMsg s t required ↔ old ≠ required := by
+  cases old <;> cases required <;> simp [selectMsg, distinct, Ne.symm distinct]
+#print axioms least_change
