@@ -19,5 +19,4 @@ python3 -X faulthandler -u /replay.py || {
     export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
     python3 -X faulthandler -u /replay.py
 }
-echo ROS_DONE
 poweroff -f

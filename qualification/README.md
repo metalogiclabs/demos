@@ -30,3 +30,8 @@ exactly where the two decisions differ. Minimum.lean proves these statements
 and the local rounding witness on explicit grids. It does not verify the
 compiler, middleware or IEEE implementation. Choose a rounding rule from
 the application requirement. Agreement by itself does not select one.
+
+The guest checks that the function bound inside the DSO matches the generated
+step symbol before invoking it. Default binding is inspected without calling
+the ambiguous function. Earlier unbound test harnesses crashed on ARM64
+and x86-64. The generated executable in the demo is outside that finding.

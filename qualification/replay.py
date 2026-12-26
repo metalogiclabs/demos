@@ -1,3 +1,4 @@
+import os
 import ctypes as c
 import rclpy
 from nav_msgs.msg import Odometry
@@ -32,13 +33,17 @@ def deliver(lib, v):
     assert bit == (abs(v) > 2.5)
     return bit
 
-import os
-print("matched")
+def local_step(lib):
+    lib.bound_step.restype = c.c_void_p
+    return lib.bound_step() == c.cast(lib.step, c.c_void_p).value
+
+print("default binding local", local_step(c.CDLL('/default.so')))
 cases = [tuple(map(float.fromhex, line.split())) for line in open('/cases.txt')]
 assert len(cases) == 116
 for mode in ('fast', 'off', 'explicit'):
     print("loading", mode)
     lib = c.CDLL('/'+mode+'.so')
+    assert local_step(lib)
     lib.position.argtypes = [c.c_double]*3
     lib.position.restype = c.c_double
     lib.alarm_bit.argtypes = [c.c_double]
