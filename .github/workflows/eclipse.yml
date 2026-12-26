@@ -5,14 +5,9 @@ on:
 permissions:
   contents: read
 jobs:
-  orbit:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.os }}
-    env:
-      MPLBACKEND: Agg
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v6
       - uses: actions/checkout@v6
@@ -20,22 +15,36 @@ jobs:
           repository: AVSLab/basilisk
           ref: v2.13.0
           path: b
-          sparse-checkout: examples/BskSim
+          sparse-checkout: |
+            src/architecture
+            src/fswAlgorithms/attDetermination/CSSEst
+            src/fswAlgorithms/attGuidance/sunSafePoint
+            examples/BskSim
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.11'
-      - run: |
-          git -C b rev-parse HEAD
-          curl -fsSL https://pypi.org/pypi/bsk/2.13.0/json | python -c 'import json,sys; print([i["filename"] for i in json.load(sys.stdin)["urls"] if "cp311" in i["filename"] or "riscv" in i["filename"]])'
-          pip install 'bsk[all]==2.13.0' matplotlib
-      - run: |
-          python -u eclipse/observe.py stock
-          python -u eclipse/observe.py extra
-          git -C b diff --exit-code
-          pip freeze > packages.txt
+          python-version: '3.12'
+      - working-directory: eclipse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/metalogiclabs/demos/actions/artifacts/17917310088/zip -o trace.zip
+          echo '2bb6f16006da3e9a3b7345f70da6aebe224ad2ad01fb22dc1ea3ac5522e6a631  trace.zip' | sha256sum -c -
+          unzip -p trace.zip extra.npz > ubuntu-24.04.npz
+          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/metalogiclabs/demos/actions/artifacts/17916198394/zip -o trace.zip
+          echo '9615ecfd14c8375b450cedec52a42a350e0cecda2471b9aa7b1a5929ae9defe3  trace.zip' | sha256sum -c -
+          unzip -p trace.zip extra.npz > ubuntu-24.04-arm.npz
+          sudo apt-get update -qq
+          sudo apt-get install -y g++-aarch64-linux-gnu g++-riscv64-linux-gnu qemu-user
+          pip install numpy
+          for pair in x86:g arm:aarch64-linux-gnu-g rv:riscv64-linux-gnu-g; do
+            arch=${pair%:*}
+            tool=${pair#*:}
+            cmake -S . -B "$arch" -DCMAKE_C_COMPILER=${tool}cc -DCMAKE_CXX_COMPILER=${tool}++ -DCMAKE_BUILD_TYPE=Release
+            cmake --build "$arch" -j4
+          done
+          python replay.py
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
-          name: ${{ matrix.os }}
-          path: |
-            *.npz
-            packages.txt
+          name: replay
+          path: eclipse/*.replay.npz

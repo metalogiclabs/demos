@@ -1,0 +1,20 @@
+cmake_minimum_required(VERSION 3.20)
+project(Replay C CXX)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_CXX_STANDARD 17)
+set(src ${CMAKE_CURRENT_SOURCE_DIR}/../b/src)
+include_directories(${src} ${CMAKE_CURRENT_BINARY_DIR})
+foreach(MSG_AUTOSOURCE_TYPE AttGuidMsg NavAttMsg CSSArraySensorMsg CSSConfigMsg CSSUnitConfigMsg SunlineFilterMsg)
+  set(MSG_AUTOSOURCE_HEADER architecture/msgPayloadDefC/${MSG_AUTOSOURCE_TYPE}Payload.h)
+  foreach(ext h cpp)
+    configure_file(${src}/architecture/messaging/cMsgCInterface/msg_C.${ext}.in cMsgCInterface/${MSG_AUTOSOURCE_TYPE}_C.${ext} @ONLY)
+  endforeach()
+endforeach()
+add_library(core STATIC cMsgCInterface/AttGuidMsg_C.cpp cMsgCInterface/NavAttMsg_C.cpp
+  ${src}/architecture/utilities/linearAlgebra.c ${src}/architecture/utilities/rigidBodyKinematics.c)
+file(GLOB messages "${CMAKE_CURRENT_BINARY_DIR}/cMsgCInterface/*.cpp")
+add_executable(replay replay.c ${messages}
+  ${src}/fswAlgorithms/attDetermination/CSSEst/cssWlsEst.c
+  ${src}/fswAlgorithms/attGuidance/sunSafePoint/sunSafePoint.c)
+target_link_libraries(replay core m)
+target_link_options(replay PRIVATE -static)
