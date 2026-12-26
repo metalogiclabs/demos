@@ -13,6 +13,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          mkdir -p results check
           curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/metalogiclabs/demos/actions/artifacts/17916203781/zip -o receipt.zip
           echo '557f4e9f9704e2419025910f3d41bca05056dc8c6592f840609095dc06080564  receipt.zip' | sha256sum -c -
           unzip -q receipt.zip -d results/ubuntu-24.04-arm
