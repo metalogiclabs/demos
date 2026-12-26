@@ -54,7 +54,7 @@ jobs:
             sun/*.bits
             sun/inputs
   compare:
-    needs: guest
+    needs: [guest, native]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -62,3 +62,40 @@ jobs:
         with:
           path: runs
       - run: python3 sun/compare.py
+  native:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            name: native-x86-64
+          - os: ubuntu-24.04-arm
+            name: native-arm64
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: AVSLab/basilisk
+          ref: 3836875bac9d8161ab7fb6cd22cac6bc931b2036
+          path: b
+          persist-credentials: false
+          sparse-checkout: |
+            src/architecture
+            src/fswAlgorithms/attGuidance/sunSafePoint
+      - run: cd sun && bash native.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            sun/serial.log
+            sun/*.bits
+            sun/inputs
+  proof:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          curl -fsSL --retry 3 https://github.com/leanprover/lean4/releases/download/v4.19.0/lean-4.19.0-linux.tar.zst | tar --zstd -xf -
+          lean-4.19.0-linux/bin/lean -DwarningAsError=true sun/Repair.lean
