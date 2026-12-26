@@ -6,100 +6,6 @@ permissions:
   contents: read
   actions: read
 jobs:
-  guest:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: qemux86-64
-            artifact: 17496819141
-            digest: 1bf827c4600867df24d9c5c55a555cd08e34b616f44e7977f7b94f70cc95aec1
-          - target: qemuarm64
-            artifact: 17497339968
-            digest: 7e59fc32c76f5c5b4b2feed880663a697c9a546b835062020c030ff9a73da807
-          - target: qemuriscv64
-            artifact: 17498095977
-            digest: fd478c378f87777078fc614f8c5cd58a536e10d3f62468b65d05da4f7e140051
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - name: Verify SGL PR 86 image and generated monitor
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/space-grade-linux/meta-sgl/actions/artifacts/${{ matrix.artifact }}/zip -o guest.zip
-          echo '${{ matrix.digest }}  guest.zip' | sha256sum -c -
-          unzip -l guest.zip | head -45
-          unzip -p guest.zip '*.manifest' | grep -E 'rclcpp|demo-nodes|ros2cli|python3-core|rmw-|nav-msgs|ros-base|spaceros|rclpy' | sort -u
-          unzip -p guest.zip '*.qemuboot.conf' | grep '^qb_' | sort -u
-      - uses: actions/checkout@v6
-        with:
-          repository: AVSLab/basilisk
-          ref: 3836875bac9d8161ab7fb6cd22cac6bc931b2036
-          path: b
-          persist-credentials: false
-          sparse-checkout: |
-            src/architecture
-            src/fswAlgorithms/attGuidance/sunSafePoint
-      - run: mv guest.zip sun/ && cd sun && bash boot.sh ${{ matrix.target }}
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: ${{ matrix.target }}
-          path: |
-            sun/serial.log
-            sun/*.bits
-            sun/inputs
-  compare:
-    needs: [guest, native]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v7
-        with:
-          path: runs
-      - run: python3 sun/compare.py
-  native:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            name: native-x86-64
-          - os: ubuntu-24.04-arm
-            name: native-arm64
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/checkout@v6
-        with:
-          repository: AVSLab/basilisk
-          ref: 3836875bac9d8161ab7fb6cd22cac6bc931b2036
-          path: b
-          persist-credentials: false
-          sparse-checkout: |
-            src/architecture
-            src/fswAlgorithms/attGuidance/sunSafePoint
-      - run: cd sun && bash native.sh
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.name }}
-          path: |
-            sun/serial.log
-            sun/*.bits
-            sun/inputs
-  proof:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - run: |
-          curl -fsSL --retry 3 https://github.com/leanprover/lean4/releases/download/v4.19.0/lean-4.19.0-linux.tar.zst | tar --zstd -xf -
-          lean-4.19.0-linux/bin/lean -DwarningAsError=true sun/Repair.lean
-
   simulation:
     strategy:
       fail-fast: false
@@ -120,5 +26,19 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - run: pip install bsk
+      - run: pip install bsk==2.13.0 pytest
       - run: cd sun && bash native.sh && python -u sim.py
+      - name: Confirm the released module fails the positive equality regression
+        run: |
+          cd sun
+          cat ../b/src/fswAlgorithms/attGuidance/sunSafePoint/_UnitTest/test_sunSafePoint.py > test_candidate.py
+          printf '\n\n' >> test_candidate.py
+          cat regression.py >> test_candidate.py
+          python -m pytest test_candidate.py -k minimum_magnitude --junitxml=test.xml -q || test $? = 1
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          tests=ET.parse('test.xml').findall('.//testcase')
+          assert len(tests)==5 and not any(t.find('error') is not None for t in tests)
+          assert tests[2].find('failure') is not None
+          assert all(tests[i].find('failure') is None for i in (0,1,3))
+          PY

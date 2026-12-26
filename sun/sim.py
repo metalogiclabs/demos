@@ -1,7 +1,7 @@
 import ctypes as c
 import importlib.metadata
 import numpy as np
-from Basilisk.architecture import messaging
+from Basilisk.architecture import messaging, sysModel
 from Basilisk.simulation import spacecraft, simpleNav, extForceTorque
 from Basilisk.fswAlgorithms import mrpFeedback, sunSafePoint
 from Basilisk.utilities import SimulationBaseClass, macros
@@ -48,6 +48,17 @@ def run(mode,vector):
         guide=c.CDLL('./build/lib'+mode+'_bridge.so').guide
         guide.restype=None
         msg=messaging.AttGuidMsg()
+        class Guidance(sysModel.SysModel):
+            def UpdateState(self, t):
+                omega=list(nav.attOutMsg.read().omega_BN_B)
+                out=(c.c_double*9)()
+                guide((c.c_double*6)(*(vector+omega)),out)
+                a=messaging.AttGuidMsgPayload()
+                a.sigma_BR=out[:3]
+                a.omega_BR_B=out[3:6]
+                a.omega_RN_B=out[6:]
+                msg.write(a,t,self.moduleID)
+        models.append(Guidance())
     ctrl.guidInMsg.subscribeTo(msg)
     for i,m in enumerate(models+[ctrl]):
         m.ModelTag='unit'+str(i)
@@ -55,14 +66,6 @@ def run(mode,vector):
     sim.InitializeSimulation()
     omega=[0.]*3
     for i in range(101):
-        if mode!='wheel':
-            out=(c.c_double*9)()
-            guide((c.c_double*6)(*(vector+omega)),out)
-            a=messaging.AttGuidMsgPayload()
-            a.sigma_BR=out[:3]
-            a.omega_BR_B=out[3:6]
-            a.omega_RN_B=out[6:]
-            msg.write(a,i*dt)
         sim.ConfigureStopTime(i*dt)
         sim.ExecuteSimulation()
         omega=list(nav.attOutMsg.read().omega_BN_B)
@@ -83,4 +86,6 @@ for vector in [[.1,0.,0.],[.099,0.,0.],[.101,0.,0.],
         assert np.array_equal(old,new)
     else:
         assert new[2]==0
-    run('wheel',vector)
+    wheel=run('wheel',vector)
+    if vector[0] in [.099,.1,.101]:
+        np.testing.assert_allclose(old,wheel,atol=1e-12,rtol=0.)
