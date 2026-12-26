@@ -1,0 +1,61 @@
+--- a/src/simulation/environment/eclipse/eclipse.cpp
++++ b/src/simulation/environment/eclipse/eclipse.cpp
+@@ -269,6 +269,13 @@
+         const double y = std::sqrt(std::max(0.0, (small - x) * (small + x)));
+         const double smallAngle = std::atan2(y, x);
+         const double largeAngle = std::atan2(y, c - x);
++        // Compute the crescent directly near totality. With b >= 2a, the planet's
++        // segment is at most half the Sun's, so their difference stays well conditioned.
++        if (b >= 2.0 * a && x < 0.0) {
++            const double visible = a * a * circularSegmentFactor(std::atan2(y, -x))
++                                 - b * b * circularSegmentFactor(largeAngle);
++            return std::clamp(visible / (M_PI * a * a), 0.0, 1.0);
++        }
+         // Add two segment areas without subtracting large sector/triangle terms.
+         area = small * small * circularSegmentFactor(smallAngle) + large * large * circularSegmentFactor(largeAngle);
+         illuminationFraction = 1 - area / (M_PI * a * a);
+--- a/src/simulation/environment/eclipse/_UnitTest/test_eclipse.py
++++ b/src/simulation/environment/eclipse/_UnitTest/test_eclipse.py
+@@ -614,6 +614,30 @@
+     assert actual == pytest.approx(expected, rel=0.0, abs=5e-13)
+ 
+ 
++def test_visible_crescent():
++    """Check the visible fraction at eclipse exit against a 90-digit disk overlap."""
++    sun = messaging.SpicePlanetStateMsgPayload()
++    sun.PositionVector = [113918284811.67384, 90562951650.79524, 39259978931.42046]  # [m]
++    earth = messaging.SpicePlanetStateMsgPayload()
++    earth.PlanetName = "earth"
++    sc = messaging.SCStatesMsgPayload()
++    sc.r_BN_N = [1928566.7825196413, -5764278.313921765, -3468224.110350141]  # [m]
++
++    module = eclipse.Eclipse()
++    sun_msg = messaging.SpicePlanetStateMsg().write(sun)
++    module.sunInMsg.subscribeTo(sun_msg)
++    module.addPlanetToModel(messaging.SpicePlanetStateMsg().write(earth))
++    module.addSpacecraftToModel(messaging.SCStatesMsg().write(sc))
++    recorder = module.eclipseOutMsgs[0].recorder()
++    module.Reset(0)
++    recorder.Reset(0)
++    module.UpdateState(0)
++    recorder.UpdateState(0)
++
++    expected = 1.0872553224918136e-16  # [-]
++    assert recorder.illuminationFactor[0] == pytest.approx(expected, rel=0.01, abs=0.0)
++
++
+ def test_shadow_vs_illumination_alias_and_deprecation_behavior():
+     """
+     Check aliasing and deprecation behavior for EclipseMsgPayload.
+diff --git a/docs/source/Support/bskReleaseNotesSnippets/eclipse-visible-crescent.rst b/docs/source/Support/bskReleaseNotesSnippets/eclipse-visible-crescent.rst
+new file mode 100644
+--- /dev/null
++++ b/docs/source/Support/bskReleaseNotesSnippets/eclipse-visible-crescent.rst
+@@ -0,0 +1 @@
++- Fixed a case where :ref:`eclipse` rounded a visible solar crescent to zero near total eclipse.
+diff --git a/docs/source/Support/bskKnownIssuesSnippets/eclipse-visible-crescent.rst b/docs/source/Support/bskKnownIssuesSnippets/eclipse-visible-crescent.rst
+new file mode 100644
+--- /dev/null
++++ b/docs/source/Support/bskKnownIssuesSnippets/eclipse-visible-crescent.rst
+@@ -0,0 +1 @@
++- In Basilisk 2.13.0, :ref:`eclipse` can report zero illumination just outside total eclipse. The fix computes the crescent directly when the occulting body has at least twice the apparent radius of the Sun.
