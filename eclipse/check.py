@@ -14,7 +14,7 @@ controls = []
 for position, expected in cases:
     for direction in [-math.inf, None, math.inf]:
         p = [math.nextafter(x,direction) if direction else x for x in position]
-        data += '0 0 0 151087489356.38785 0 0 '+' '.join(map(str,p))+' 1000000\\n'
+        data += '0 0 0 151087489356.38785 0 0 '+' '.join(map(str,p))+' 1000000\n'
         controls.append(expected)
 assert len(controls)==27
 for target, command in [('x86', []), ('arm', ['qemu-aarch64']), ('rv', ['qemu-riscv64'])]:
