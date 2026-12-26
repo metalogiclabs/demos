@@ -4,7 +4,7 @@ assert len(paths)==5
 assert len({(p/'inputs').read_bytes() for p in paths})==1
 def read(p,m): return (p/(m+'.bits')).read_text()
 ref=read(paths[-1],'repaired')
-assert len(ref)==20984
+assert len(ref)==26104
 for p in paths:
     assert read(p,'repaired')==ref
     b=read(p,'original')
@@ -33,4 +33,12 @@ for p in paths:
     print(p,'search to track',sum(ref[i]=='1' for i in flipped),'track to search',sum(ref[i]=='0' for i in flipped))
     print('witness index 10',b[10],ref[10])
     assert (len(flipped)==0)==p.name.endswith('x86-64')
-    assert not any(i>=20979 for i in flipped)
+    assert not any(20979 <= i < 20984 or (i>=20984 and (i-20984)%5>=3) for i in flipped)
+    print("holdout differences",sum(i>=20984 for i in flipped))
+assert read(Path('runs/native-x86-64'),'original')==read(Path('runs/qemux86-64'),'original')
+assert read(Path('runs/native-arm64'),'original')==read(Path('runs/qemuarm64'),'original')
+for p in paths:
+    s=(p/'serial.log').read_text()
+    for mode in ['original','repaired']:
+        row=s.split('BEGIN '+mode+'\n')[1].splitlines()[10]
+        print(p,mode,'witness',row)
