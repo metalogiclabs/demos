@@ -1,3 +1,5 @@
+import os
+axis=int(os.environ.get("AXIS","0"))
 import sys, json, gc
 from pathlib import Path
 import numpy as np
@@ -9,7 +11,7 @@ def fly(dv,save=None):
     d=s.get_DynModel()
     f=s.get_FswModel()
     v=np.array(d.scObject.hub.v_CN_NInit).reshape(3)
-    v[0]+=dv
+    v[axis]+=dv
     d.scObject.hub.v_CN_NInit=v.tolist()
     css=d.CSSConstellationObject.constellationOutMsg.recorder()
     state=d.scObject.scStateOutMsg.recorder()
@@ -27,7 +29,7 @@ def fly(dv,save=None):
     sun=s.cssEstRec.vehSunPntBdy
     err=s.sunSafeRec.sigma_BR
     r=state.r_BN_N
-    out=dict(dv=dv,vx=float(state.v_BN_N[0,0]),light=float(s.illuminationRec.illuminationFactor[j-1]),
+    out=dict(dv=dv,vx=float(state.v_BN_N[0,axis]),light=float(s.illuminationRec.illuminationFactor[j-1]),
              sun=float(np.linalg.norm(sun[j])),error=float(np.linalg.norm(err[j])),
              torque=s.rwMotorRec.motorTorque[j,:4].tolist(),radius=float(np.min(np.linalg.norm(r,axis=1))))
     assert out['radius']>6700000 and np.isfinite(out['error'])
@@ -44,7 +46,7 @@ if __name__=='__main__':
         fly(float(sys.argv[1]),sys.argv[2])
     else:
         assert fly(0.)
-        for high in [-.5,.5,-2.,2.]:
+        for high in [-.5,.5,-2.,2.,-6.,6.,-12.,12.]:
             gc.collect()
             if not fly(high):break
         else: raise ValueError('unbracketed')

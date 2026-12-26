@@ -9,9 +9,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        axis: [0, 1, 2]
         os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     env:
+      AXIS: ${{ matrix.axis }}
       MPLBACKEND: Agg
     steps:
       - uses: actions/checkout@v6
@@ -33,5 +35,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ${{ matrix.os }}
+          name: ${{ matrix.os }}-${{ matrix.axis }}
           path: trials.jsonl
