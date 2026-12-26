@@ -1,52 +1,22 @@
-name: Native eclipse
+name: Real segment identity
 on:
   push:
-    branches: [ci/eclipse-boundary]
+    branches: [ci/eclipse-real]
 permissions:
   contents: read
-  actions: read
 jobs:
-  candidate:
+  identity:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - uses: actions/checkout@v6
         with:
-          repository: AVSLab/basilisk
-          ref: 2d6345338c0db24c8c964868e2b320b32d4c5f5e
-          path: b
-          sparse-checkout: |
-            docs
-            src/simulation/environment/eclipse
-      - working-directory: b
+          repository: leanprover-community/mathlib4
+          ref: v4.19.0
+          path: mathlib
+      - working-directory: mathlib
         run: |
-          git apply --index ../eclipse/crescent.patch
-          git diff --cached --check
-          git diff --cached --stat
-          make -C docs snippets
-          python3 - <<'PY'
-          import ast
-          from pathlib import Path
-          def test(file):
-              tree = ast.parse(Path(file).read_text())
-              return ast.dump(next(n for n in tree.body if getattr(n,'name',None)=='test_visible_crescent'))
-          assert test('../eclipse/test_crescent.py') == test('src/simulation/environment/eclipse/_UnitTest/test_eclipse.py')
-          PY
-          git apply --reverse --check ../eclipse/visible.patch
-      - uses: actions/upload-artifact@v7
-        with:
-          name: candidate
-          path: eclipse/crescent.patch
-  native-comparison:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v7
-        with:
-          github-token: ${{ github.token }}
-          run-id: 51971656086
-          pattern: ubuntu*
-          path: runs
-      - run: |
-          python3 -m pip install numpy
-          python3 -u eclipse/compare_source.py
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"
+          lake exe cache get Mathlib/Analysis/SpecialFunctions/Trigonometric/Basic.lean Mathlib/Tactic/Ring.lean Mathlib/Tactic/Linarith.lean
+          lake env lean -DwarningAsError=true ../eclipse/Area.lean
