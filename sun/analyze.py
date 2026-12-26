@@ -14,10 +14,10 @@ for mode in ['original','repaired']:
         assert all(map(math.isfinite,[norm,rate,*sigma]))
         search=rate==.1
         if search: assert sigma==[0.,0.,0.]
-        if mode=="repaired": assert (rate==.1)==(ref<=.1)
+        if mode=="repaired": assert (rate==.1)==(ref<.1)
         if not search: assert any(sigma)
         if mode=='original': assert search==(norm<=.1)
-        if search!=(ref<=.1): mismatches.append(i)
+        if search!=(ref<.1): mismatches.append(i)
         bits.append('1' if search else '0')
     print(mode,len(rows),len(mismatches))
     for i in mismatches[:2]: print(i,inputs[i],rows[i])

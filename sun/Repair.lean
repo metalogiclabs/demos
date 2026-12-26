@@ -4,23 +4,23 @@ def rnd (n g : Nat) :=
   if 2*r < g ∨ (2*r = g ∧ q%2 = 0) then q*g else (q+1)*g
 
 -- Units 2^-64 for coordinates and 2^-128 for their squares.
--- Search iff rounded sqrt is at most binary64 0.1 (even significand).
+-- Search iff rounded sqrt is below binary64 0.1 (even significand).
 def limit : Nat := 1844674407370955264
-def search (s : Nat) := decide (s ≤ (limit + 128)^2)
-def a : Nat := 1844673485033521152
-def b : Nat := 1844674407370955
+def search (s : Nat) := decide (s < (limit - 128)^2)
+def a : Nat := 1844541586031884032
+def b : Nat := 22136092888451460
 def large (x : Nat) := rnd x (2^69)
-def small (x : Nat) := rnd x (2^49)
+def small (x : Nat) := rnd x (2^56)
 def split := large (large (a*a) + small (b*b))
 def fused := large (a*a + small (b*b))
 
 theorem boundary :
     limit % 512 = 0 ∧ a % 256 = 0 ∧
     2^121 ≤ a*a ∧ a*a < 2^122 ∧
-    2^101 ≤ b*b ∧ b*b < 2^102 ∧
-    2^121 ≤ split ∧ fused < 2^122 ∧
-    (limit - 128)^2 < split ∧ fused < (limit + 384)^2 ∧
-    search split = true ∧ search fused = false := by decide
+    2^108 ≤ b*b ∧ b*b < 2^109 ∧
+    2^121 ≤ fused ∧ split < 2^122 ∧
+    (limit - 384)^2 < fused ∧ split < (limit + 128)^2 ∧
+    search split = false ∧ search fused = true := by decide
 
 -- Permitted evaluation plans keep the original order of additions.
 -- A plan may fuse either first product into the first sum and/or

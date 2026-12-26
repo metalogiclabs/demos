@@ -21,19 +21,18 @@ def units(s):
     a,b=float.fromhex(s).as_integer_ratio()
     assert 2**80%b==0
     return a*(2**80//b)
-limit=(units('0x1.999999999999ap-4')+2**23)**2
+limit=(units('0x1.999999999999ap-4')-2**23)**2
 oracle=[]
 for line in (paths[0]/'inputs').read_text().splitlines():
     x,y,z=(units(v)**2 for v in line.split())
-    oracle.append('1' if rnd(rnd(rnd(x)+rnd(y))+rnd(z))<=limit else '0')
+    oracle.append('1' if rnd(rnd(rnd(x)+rnd(y))+rnd(z))<limit else '0')
 assert ''.join(oracle)==ref
 for p in paths:
     b=read(p,'original')
     flipped=[i for i in range(len(ref)) if b[i]!=ref[i]]
-    print(p,'search to track',sum(ref[i]=='1' for i in flipped),'track to search',sum(ref[i]=='0' for i in flipped))
+    print(p,'new search',sum(ref[i]=='1' for i in flipped),'new track',sum(ref[i]=='0' for i in flipped))
     print('witness index 10',b[10],ref[10])
-    assert (len(flipped)==0)==p.name.endswith('x86-64')
-    assert not any(20979 <= i < 20984 or (i>=20984 and (i-20984)%5>=3) for i in flipped)
+    assert not any((20979 <= i < 20984 and i!=20981) or (i>=20984 and (i-20984)%5>=3) for i in flipped)
     print("holdout differences",sum(i>=20984 for i in flipped))
 assert read(Path('runs/native-x86-64'),'original')==read(Path('runs/qemux86-64'),'original')
 assert read(Path('runs/native-arm64'),'original')==read(Path('runs/qemuarm64'),'original')

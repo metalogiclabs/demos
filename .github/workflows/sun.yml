@@ -1,7 +1,7 @@
-name: Sun guidance
+name: Sun inclusive
 on:
   push:
-    branches: [ci/sun-guidance]
+    branches: [ci/sun-inclusive]
 permissions:
   contents: read
   actions: read
@@ -99,3 +99,26 @@ jobs:
       - run: |
           curl -fsSL --retry 3 https://github.com/leanprover/lean4/releases/download/v4.19.0/lean-4.19.0-linux.tar.zst | tar --zstd -xf -
           lean-4.19.0-linux/bin/lean -DwarningAsError=true sun/Repair.lean
+
+  simulation:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: AVSLab/basilisk
+          ref: 3836875bac9d8161ab7fb6cd22cac6bc931b2036
+          path: b
+          persist-credentials: false
+          sparse-checkout: |
+            src/architecture
+            src/fswAlgorithms/attGuidance/sunSafePoint
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: pip install bsk
+      - run: cd sun && bash native.sh && python -u sim.py
