@@ -23,7 +23,7 @@ jobs:
             artifact: 17498095977
             digest: fd478c378f87777078fc614f8c5cd58a536e10d3f62468b65d05da4f7e140051
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Verify SGL PR 86 image and generated monitor
@@ -37,3 +37,12 @@ jobs:
           unzip -l guest.zip | head -45
           unzip -p guest.zip '*.manifest' | grep -E 'rclcpp|demo-nodes|ros2cli|python3-core|rmw-|nav-msgs|ros-base|spaceros|rclpy' | sort -u
           unzip -p guest.zip '*.qemuboot.conf' | grep '^qb_' | sort -u
+      - name: Boot SGL and replay odometry
+        run: |
+          cp qualification/* .
+          bash boot.sh ${{ matrix.target }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: serial-${{ matrix.target }}
+          path: serial.log
