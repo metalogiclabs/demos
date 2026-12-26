@@ -33,7 +33,8 @@ for row in rows:
     a,b=mp.asin(695000000/mp.norm(u)),mp.asin(mp.mpf('6378136.6')/mp.norm(v))
     c=2*mp.asin(mp.norm([x/mp.norm(u)-y/mp.norm(v) for x,y in zip(u,v)])/2)
     value=0
-    if c>b-a:
+    if c>=a+b: value=1
+    elif c>b-a:
         s=(a+b+c)/2
         t=mp.sqrt((s-a)*(s-b)*(s-c)/s)
         A,B=[2*mp.atan(t/(s-x)) for x in (b,a)]
