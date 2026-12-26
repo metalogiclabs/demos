@@ -19,7 +19,7 @@ theorem minimal (xs : List Sample) (ok : xs.all (fun s => s.fixed == visible s) 
   have same : ∀ s ∈ xs, s.fixed = other s := by
     intro s h
     rw [correct s h]
-    exact eq_of_beq_eq_true (List.all_eq_true.mp ok s h)
+    exact beq_iff_eq.mp (List.all_eq_true.mp ok s h)
   clear ok correct
   induction xs with
   | nil => exact Nat.le_refl _
