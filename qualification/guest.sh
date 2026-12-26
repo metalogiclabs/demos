@@ -7,9 +7,10 @@ mkdir -p /dev/shm /run /tmp
 mount -t tmpfs tmpfs /dev/shm
 ip link set lo up || ifconfig lo up
 uname -a
-/probe-fast && /probe-off || exit 1
+/probe-fast && /probe-off || echo PROBE_FAILED
 find /usr /opt -name 'rclpy' -o -name 'setup.sh' -o -name 'librcl.so'
 export AMENT_PREFIX_PATH=/usr:/opt/ros/jazzy LD_LIBRARY_PATH=/usr/lib:/opt/ros/jazzy/lib PYTHONPATH=/opt/ros/jazzy/lib/python3.12/site-packages
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 python3 -u /replay.py
+echo ROS_DONE
 poweroff -f

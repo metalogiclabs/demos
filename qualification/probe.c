@@ -12,7 +12,13 @@ int alarm_bit(double x) {
     return calls;
 }
 __attribute__((noinline,noclone))
-double position(double a, double b, double c) { return a*b+c; }
+double position(double a, double b, double c) {
+#ifdef EXPLICIT
+    return fma(a,b,c);
+#else
+    return a*b+c;
+#endif
+}
 int main(void) {
     double pool[30];
     int n=0, split=0, fused=0, diff=0, other=0;

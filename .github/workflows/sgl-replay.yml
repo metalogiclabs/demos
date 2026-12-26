@@ -46,3 +46,12 @@ jobs:
         with:
           name: serial-${{ matrix.target }}
           path: serial.log
+  proof:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          curl -fsSL --retry 3 https://github.com/leanprover/lean4/releases/download/v4.19.0/lean-4.19.0-linux.tar.zst | tar --zstd -xf -
+          lean-4.19.0-linux/bin/lean -DwarningAsError=true qualification/Minimum.lean

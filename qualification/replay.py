@@ -14,21 +14,37 @@ deadline = monotonic() + 20
 while not pub.get_subscription_count():
     assert monotonic() < deadline
     rclpy.spin_once(rx, timeout_sec=0.1)
-for mode in ('fast', 'off'):
+
+def deliver(lib, v):
+    m = Odometry()
+    m.pose.pose.position.x = v
+    pub.publish(m)
+    end = monotonic() + 10
+    while not seen:
+        assert monotonic() < end
+        rclpy.spin_once(rx, timeout_sec=0.1)
+    assert seen == [v], seen
+    bit = lib.alarm_bit(seen.pop())
+    assert bit == (abs(v) > 2.5)
+    return bit
+
+import os
+cases = [tuple(map(float.fromhex, line.split())) for line in open('/cases.txt')]
+assert len(cases) == 116
+for mode in ('fast', 'off', 'explicit'):
     lib = c.CDLL('/'+mode+'.so')
     lib.position.argtypes = [c.c_double]*3
     lib.position.restype = c.c_double
     lib.alarm_bit.argtypes = [c.c_double]
-    x = lib.position(-0.5000000000000001, -1.0000000000000002, 2.)
-    for v in (x, 2.5, 2.5000000000000004, -2.5000000000000004, -2.5):
-        m = Odometry()
-        m.pose.pose.position.x = v
-        pub.publish(m)
-        rclpy.spin_once(rx, timeout_sec=5)
-        assert seen == [v], seen
-        bit = lib.alarm_bit(seen.pop())
-        print(mode, v.hex(), bit)
-        assert bit == (abs(v)>2.5)
-    assert x == (2.5 if mode=='off' or __import__('os').uname().machine=='x86_64' else 2.5000000000000004)
+    fused = mode == 'explicit' or (mode == 'fast' and os.uname().machine != 'x86_64')
+    bits = []
+    for a,b,offset,split_x,fused_x in cases:
+        v = lib.position(a,b,offset)
+        assert v == (fused_x if fused else split_x), (mode, v, split_x, fused_x)
+        bits.append(str(deliver(lib, v)))
+        if len(bits)==1:
+            print(mode, v.hex(), bits[0])
+    print('TRACE', mode, ''.join(bits))
+    assert [deliver(lib, v) for v in (2.5, 2.5000000000000004, -2.5000000000000004, -2.5)] == [0,1,1,0]
 rclpy.shutdown()
 print('ROS_PASS')
