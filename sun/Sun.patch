@@ -61,7 +61,7 @@ diff -urN a/src/fswAlgorithms/attGuidance/sunSafePoint/sunSafePoint.c b/src/fswA
      sNorm = v3Norm(navMsg.vehSunPntBdy);
 -    if (sNorm > configData->minUnitMag) {
 +    /* Round each square before summation so contraction cannot change visibility. */
-+    const double *v = navMsg.vehSunPntBdy;
++    const double* v = navMsg.vehSunPntBdy;
 +    volatile double xx = v[0] * v[0];
 +    volatile double yy = v[1] * v[1];
 +    volatile double zz = v[2] * v[2];
