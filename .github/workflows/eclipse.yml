@@ -4,43 +4,8 @@ on:
     branches: [ci/eclipse-boundary]
 permissions:
   contents: read
-  actions: read
 jobs:
-  pick:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v7
-        with:
-          run-id: 51966946885
-          github-token: ${{ github.token }}
-          path: trials
-      - uses: actions/download-artifact@v7
-        with:
-          run-id: 51965660079
-          github-token: ${{ github.token }}
-          path: trials
-      - run: python3 eclipse/pick.py
-      - uses: actions/upload-artifact@v7
-        with:
-          name: selection
-          path: |
-            selected.json
-            paired.json
-            Certificate.lean
-            trials/
-  proof:
-    needs: pick
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/download-artifact@v7
-        with:
-          name: selection
-      - run: |
-          curl -fsSL --retry 3 https://github.com/leanprover/lean4/releases/download/v4.19.0/lean-4.19.0-linux.tar.zst | tar --zstd -xf -
-          lean-4.19.0-linux/bin/lean -DwarningAsError=true Certificate.lean
   orbit:
-    needs: pick
     strategy:
       fail-fast: false
       matrix:
@@ -59,71 +24,13 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - uses: actions/download-artifact@v7
-        with:
-          name: selection
       - run: |
+          git -C b rev-parse HEAD
           pip install 'bsk[all]==2.13.0' matplotlib
-          read axis dv < <(python -c 'import json; a=json.load(open("selected.json")); print(a[1],a[2])')
-          export AXIS=$axis
-          python -u eclipse/search.py "$dv" hit.npz
-          python -u eclipse/search.py "$dv" cold.npz
-          python -u eclipse/search.py 0 base.npz
-          python -u eclipse/search.py "$(python -c "print($dv-2**-40)")" near.npz
-          python -u eclipse/search.py "$(python -c "print($dv+3*2**-40)")" far.npz
-          python -u eclipse/search.py "$(python -c "print($dv+2*2**-40)")" reverse.npz
+      - run: |
+          python -u eclipse/geometry.py
           git -C b diff --exit-code
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.os }}
-          path: "*.npz"
-  replay:
-    needs: orbit
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/checkout@v6
-        with:
-          repository: AVSLab/basilisk
-          ref: c6470606cb74641eeec80c9bd4dae344cdaa9fd6
-          path: b
-          sparse-checkout: |
-            src/architecture
-            src/fswAlgorithms/attDetermination/CSSEst
-            src/fswAlgorithms/attGuidance/sunSafePoint
-            examples/BskSim
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - uses: actions/download-artifact@v7
-        with:
-          path: runs
-          pattern: ubuntu*
-      - uses: actions/download-artifact@v7
-        with:
-          name: selection
-      - run: python -m pip install numpy
-      - run: python -u eclipse/verify.py
-        id: verify
-        continue-on-error: true
-      - working-directory: eclipse
-        run: |
-          cp ../runs/ubuntu-24.04/hit.npz x86.npz
-          cp ../runs/ubuntu-24.04-arm/hit.npz arm.npz
-          sudo apt-get update -qq
-          sudo apt-get install -y g++-aarch64-linux-gnu g++-riscv64-linux-gnu qemu-user
-          for pair in x86:g arm:aarch64-linux-gnu-g rv:riscv64-linux-gnu-g; do
-            arch=${pair%:*}
-            tool=${pair#*:}
-            cmake -S . -B "$arch" -DCMAKE_C_COMPILER=${tool}cc -DCMAKE_CXX_COMPILER=${tool}++ -DCMAKE_BUILD_TYPE=Release
-            cmake --build "$arch" -j4
-          done
-          python replay.py
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: replay
-          path: eclipse/*.replay.npz
-
-      - run: test "${{ steps.verify.outcome }}" = success
+          path: geometry.jsonl
