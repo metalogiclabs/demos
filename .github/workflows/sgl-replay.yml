@@ -1,0 +1,39 @@
+name: SGL guest replay
+on:
+  push:
+    branches: [ci/sgl-monitor-replay]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: qemux86-64
+            artifact: 17496819141
+            digest: 1bf827c4600867df24d9c5c55a555cd08e34b616f44e7977f7b94f70cc95aec1
+          - target: qemuarm64
+            artifact: 17497339968
+            digest: 7e59fc32c76f5c5b4b2feed880663a697c9a546b835062020c030ff9a73da807
+          - target: qemuriscv64
+            artifact: 17498095977
+            digest: fd478c378f87777078fc614f8c5cd58a536e10d3f62468b65d05da4f7e140051
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify SGL PR 86 image and generated monitor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/metalogiclabs/demos/actions/artifacts/17339554689/zip -o candidate.zip
+          echo '1bc8125a0d80b45059c1e728c7e6cec1ffdc78ebada0aea187e5b44caccc3909  candidate.zip' | sha256sum -c -
+          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/space-grade-linux/meta-sgl/actions/artifacts/${{ matrix.artifact }}/zip -o guest.zip
+          echo '${{ matrix.digest }}  guest.zip' | sha256sum -c -
+          unzip -l guest.zip | head -45
+          unzip -p guest.zip '*.manifest' | grep -E 'rclcpp|demo-nodes|ros2cli|python3-core|rmw-|nav-msgs|ros-base|spaceros|rclpy' | sort -u
+          unzip -p guest.zip '*.qemuboot.conf' | grep '^qb_' | sort -u
