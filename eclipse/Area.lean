@@ -4,7 +4,7 @@ import Mathlib.Tactic.Linarith
 
 open Real
 
-def segment (t : ℝ) := t - sin t * cos t
+noncomputable def segment (t : ℝ) := t - sin t * cos t
 
 theorem visible_area (a b t u : ℝ) :
     π * a^2 - (a^2 * segment (π - t) + b^2 * segment u) =
@@ -21,7 +21,7 @@ theorem denominator_bound (a b t : ℝ) (ha : 0 ≤ a) (hb : 2*a ≤ b)
   have h : 4*a^2 ≤ b^2 := by
     nlinarith [mul_nonneg (sub_nonneg.mpr hb) (show 0 ≤ b + 2*a by linarith)]
   have h₁ := Real.sq_sqrt (show 0 ≤ a^2 - t^2 by linarith)
-  have h₂ := Real.sq_sqrt (show 0 ≤ b^2 - t^2 by linarith)
+  have h₂ := Real.sq_sqrt (show 0 ≤ b^2 - t^2 by linarith [sq_nonneg a])
   apply le_of_sq_le_sq _ (Real.sqrt_nonneg _)
   nlinarith [sq_nonneg t]
 
