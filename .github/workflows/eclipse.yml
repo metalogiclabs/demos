@@ -4,6 +4,7 @@ on:
     branches: [ci/eclipse-boundary]
 permissions:
   contents: read
+  actions: read
 jobs:
   candidate:
     runs-on: ubuntu-24.04
@@ -36,3 +37,16 @@ jobs:
         with:
           name: candidate
           path: eclipse/crescent.patch
+  native-comparison:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51971656086
+          pattern: ubuntu*
+          path: runs
+      - run: |
+          python3 -m pip install numpy
+          python3 -u eclipse/compare_source.py
