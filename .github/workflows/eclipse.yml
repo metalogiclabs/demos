@@ -1,0 +1,41 @@
+name: Eclipse trajectory
+on:
+  push:
+    branches: [ci/eclipse-trajectory]
+permissions:
+  contents: read
+jobs:
+  orbit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    env:
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: AVSLab/basilisk
+          ref: v2.13.0
+          path: b
+          sparse-checkout: examples/BskSim
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: |
+          git -C b rev-parse HEAD
+          curl -fsSL https://pypi.org/pypi/bsk/2.13.0/json | python -c 'import json,sys; print([i["filename"] for i in json.load(sys.stdin)["urls"] if "cp311" in i["filename"] or "riscv" in i["filename"]])'
+          pip install 'bsk[all]==2.13.0' matplotlib
+      - run: |
+          python -u eclipse/run.py first.npz
+          python -u eclipse/run.py repeat.npz
+          git -C b diff --exit-code
+          pip freeze > packages.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.os }}
+          path: |
+            *.npz
+            packages.txt
