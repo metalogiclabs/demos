@@ -1,52 +1,230 @@
-name: Native eclipse
+name: Eclipse source and bound
 on:
   push:
-    branches: [ci/eclipse-boundary]
+    branches: [ci/eclipse-error-budget]
 permissions:
   contents: read
-  actions: read
 jobs:
-  candidate:
-    runs-on: ubuntu-24.04
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 110
+    env:
+      MPLBACKEND: Agg
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
     steps:
       - uses: actions/checkout@v6
+        with:
+          repository: metalogiclabs/demos
+          ref: 189d278a692730be87e8bf0945afcd51250ed67c
       - uses: actions/checkout@v6
         with:
-          repository: AVSLab/basilisk
-          ref: 2d6345338c0db24c8c964868e2b320b32d4c5f5e
+          repository: metalogiclabs/basilisk
+          ref: 12666708283d22f979a949f95523e9c98a25932d
           path: b
-          sparse-checkout: |
-            docs
-            src/simulation/environment/eclipse
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: |
+          pip install -r b/requirements_dev.txt -r b/requirements.txt ninja
+          echo "PYTHONPATH=$PWD/b/dist3" >> "$GITHUB_ENV"
       - working-directory: b
         run: |
-          git apply --index ../eclipse/crescent.patch
+          python conanfile.py --generator Ninja --buildProject False --buildTesting False --vizInterface False
+          cmake --build dist3 -j4 > ../compile.log 2>&1 || { tail -100 ../compile.log; exit 1; }
+      - run: |
+          python -c 'import Basilisk; print(Basilisk.__path__)'
+          python -m pytest -q eclipse/test_crescent.py --junitxml=red.xml || test $? = 1
+          python -c "from xml.etree import ElementTree as ET; f=ET.parse('red.xml').find('.//failure'); assert f is not None and 'assert ' in f.attrib['message']"
+          for n in -3 -2 -1 0 1 4; do
+            dv=$(python -c "print(0.9309738767333329 + ($n)*2**-40)")
+            AXIS=1 python eclipse/search.py "$dv" "stock$n.npz"
+          done
+          cp stock-2.npz stock.npz
+          AXIS=1 python eclipse/search.py 0 stock-base.npz
+      - working-directory: b
+        run: |
+          git apply --index audit/final.patch
           git diff --cached --check
-          git diff --cached --stat
           make -C docs snippets
-          python3 - <<'PY'
-          import ast
-          from pathlib import Path
-          def test(file):
-              tree = ast.parse(Path(file).read_text())
-              return ast.dump(next(n for n in tree.body if getattr(n,'name',None)=='test_visible_crescent'))
-          assert test('../eclipse/test_crescent.py') == test('src/simulation/environment/eclipse/_UnitTest/test_eclipse.py')
-          PY
-          git apply --reverse --check ../eclipse/visible.patch
+          git diff --check
+          cmake --build dist3 -j4
+      - run: |
+          python -m pytest -q b/src/simulation/environment/eclipse/_UnitTest/test_eclipse.py
+          for n in -3 -2 -1 0 1 4; do
+            dv=$(python -c "print(0.9309738767333329 + ($n)*2**-40)")
+            AXIS=1 python eclipse/search.py "$dv" "fixed$n.npz"
+          done
+          AXIS=1 python eclipse/search.py 0 fixed-base.npz
+          python eclipse/geometry.py
+          python -c "from Basilisk.simulation import eclipse; import pathlib; libs=[x for x in pathlib.Path('/proc/self/maps').read_text().splitlines() if 'simulationcore' in x.lower()]; print(libs); assert libs and all('/b/dist3/' in x for x in libs)"
+      - working-directory: b
+        run: |
+          pip install pre-commit
+          pre-commit run --files $(git diff --cached --name-only) || { git diff; exit 1; }
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
-          name: candidate
-          path: eclipse/crescent.patch
-  native-comparison:
+          name: ${{ matrix.os }}
+          path: |
+            *.npz
+            geometry.jsonl
+            red.xml
+            compile.log
+            trials.jsonl
+  compare:
+    needs: native
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
+        with:
+          repository: metalogiclabs/basilisk
+          ref: 12666708283d22f979a949f95523e9c98a25932d
+      - uses: actions/checkout@v6
+        with:
+          repository: metalogiclabs/demos
+          ref: 189d278a692730be87e8bf0945afcd51250ed67c
+          path: demos
       - uses: actions/download-artifact@v7
         with:
-          github-token: ${{ github.token }}
-          run-id: 51971656086
           pattern: ubuntu*
           path: runs
       - run: |
-          python3 -m pip install numpy
-          python3 -u eclipse/compare_source.py
+          pip install numpy mpmath
+          python -u demos/eclipse/compare_source.py
+          python -u demos/eclipse/oracle.py
+          python -u audit/check.py
+  messages:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: metalogiclabs/basilisk
+          ref: 12666708283d22f979a949f95523e9c98a25932d
+      - run: |
+          python3 -m pip install mpmath
+          sudo apt-get update -qq
+          sudo apt-get install -y libeigen3-dev g++-aarch64-linux-gnu g++-riscv64-linux-gnu qemu-user
+          flags="-O3 -ffunction-sections -fdata-sections -I/usr/include/eigen3 -Isrc"
+          arch=src/architecture
+          for pair in x86:g arm:aarch64-linux-gnu-g rv:riscv64-linux-gnu-g; do
+            name=${pair%:*}
+            tool=${pair#*:}
+            mkdir "$name"
+            ${tool}cc $flags -c $arch/utilities/linearAlgebra.c -o "$name/linear.o"
+            for f in audit/messages.cpp $arch/_GeneralModuleFiles/sys_model.cpp $arch/utilities/{moduleIdGenerator/moduleIdGenerator,avsEigenSupport,bskLogging}.cpp; do
+              ${tool}++ $flags -std=c++17 -c "$f" -o "$name/$(basename "$f").o"
+            done
+          done
+          for version in stock first two revised; do
+            git restore src/simulation/environment/eclipse/eclipse.cpp
+            if [ "$version" != stock ]; then git apply "audit/$version.patch"; fi
+            for pair in x86:g arm:aarch64-linux-gnu-g rv:riscv64-linux-gnu-g; do
+              name=${pair%:*}
+              tool=${pair#*:}
+              ${tool}++ $flags -std=c++17 -static -Wl,--gc-sections "$name"/*.o src/simulation/environment/eclipse/eclipse.cpp -o "$name-$version"
+            done
+          done
+      - run: python3 -u audit/search.py
+      - run: python3 -u audit/rotated.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: public-interface
+          path: audit.json
+  build-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    name: Linux (MAX Python)
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: metalogiclabs/basilisk
+          ref: 12666708283d22f979a949f95523e9c98a25932d
+      - run: |
+          git apply --index audit/final.patch
+          git diff --cached --check
+          python3 -m pip install pre-commit
+          pre-commit run --files $(git diff --cached --name-only)
+      - uses: ./.github/actions/data-cache
+      - name: Set up current stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          rustc --version
+          cargo --version
+      # Pull-request CI exercises Rust modules through Corrosion on Linux,
+      # Windows, and macOS.
+      - uses: ./.github/actions/build
+        with:
+          python-version: "3.15"
+          conan-args: --opNav True --mujoco True --rustModules True
+          save-conan-cache: true
+      - name: Verify Corrosion configuration
+        shell: bash
+        run: |
+          grep -F "BUILD_RUST_MODULES:BOOL=ON" dist3/CMakeCache.txt
+          python -c "from Basilisk import getBuildInfo; assert getBuildInfo()['diagnostics']['tools']['corrosion']"
+      - name: Test incremental build dependencies
+        run: python .github/scripts/test_incremental_build.py --build-dir dist3
+      - name: Test Rust workspace
+        run: |
+          cargo test --workspace --all-features --locked --manifest-path src/Cargo.toml
+          cargo test -p bsk-build --no-default-features --locked --manifest-path src/Cargo.toml
+      - name: Test minimum supported Rust version
+        run: |
+          rustup toolchain install 1.89.0 --profile minimal
+          cargo +1.89.0 test --workspace --all-features --locked --manifest-path src/Cargo.toml
+      - name: Lint Rust workspace
+        run: cargo clippy --workspace --all-targets --all-features --locked --manifest-path src/Cargo.toml -- -D warnings
+      - name: Check Rust unwind policy
+        run: python3 .github/scripts/check_rust_unwind_policy.py
+      - name: Check committed Rust utility bindings are up to date
+        run: |
+          sudo apt-get update && sudo apt-get install -y libclang-dev
+          cargo install bindgen-cli --version '=0.72.1' --locked
+          python3 src/architecture/rust/gen_rust_utilities.py
+          if ! git diff --exit-code -- src/architecture/rust/bsk_utilities/src/raw.rs; then
+            echo "::error::src/architecture/rust/bsk_utilities/src/raw.rs is stale (it does not match the utility headers in this PR). Regenerate it locally and commit the result."
+            exit 1
+          fi
+      - name: Check committed Rust third-party licenses are up to date
+        run: |
+          cargo fetch --locked --manifest-path src/Cargo.toml
+          cargo install cargo-about --version '=0.9.1' --locked --features cli
+          python3 src/architecture/rust/generate_rust_licenses.py --check --require-tool
+      - name: Pytest
+        working-directory: src
+        run: |
+          pip install pytest-error-for-skips pytest-timeout
+          pytest -n auto -m "not ciSkip" -rs --error-for-skips --timeout=300 --timeout-method=thread --durations=25 -v
+      - name: Build integration tests
+        working-directory: src
+        run: >-
+          pytest -n 2 -m buildIntegration --error-for-skips --timeout=300 --timeout-method=thread --durations=10 -v
+          tests/test_fswBindingLayout.py tests/test_incremental_build_checks.py tests/test_cmake_message_cleanup.py
+      - name: CTest
+        if: ${{ always() && hashFiles('dist3/CTestTestfile.cmake') != '' }}
+        working-directory: dist3
+        run: ctest --output-on-failure
+
+  proof:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: metalogiclabs/basilisk
+          ref: 12666708283d22f979a949f95523e9c98a25932d
+      - uses: actions/checkout@v6
+        with:
+          repository: leanprover-community/mathlib4
+          ref: v4.19.0
+          path: mathlib
+      - run: |
+          curl -fsSL --retry 3 https://github.com/leanprover/lean4/releases/download/v4.19.0/lean-4.19.0-linux.tar.zst | tar --zstd -xf -
+          export PATH="$PWD/lean-4.19.0-linux/bin:$PATH"
+          cd mathlib
+          lake exe cache get Mathlib/Analysis/SpecialFunctions/Trigonometric/Bounds.lean Mathlib/Tactic/Linarith.lean Mathlib/Tactic/Ring.lean
+          lake env lean -DwarningAsError=true ../proof/Contact.lean
