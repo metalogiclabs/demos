@@ -1,0 +1,23 @@
+diff --git a/src/chant/gtex.py b/src/chant/gtex.py
+--- a/src/chant/gtex.py
++++ b/src/chant/gtex.py
+@@ -264,7 +264,7 @@
+             raise UnsupportedDirectGtexConstruct(
+                 f"initial_secondary_clef:{self.secondary.shape}{self.secondary.line}"
+             )
+-        if any(annotation.placement != "body_leading" for annotation in document.annotations):
++        if sum(a.placement == "above_initial" for a in document.annotations) > 2:
+             raise UnsupportedDirectGtexConstruct("score_annotations")
+         return clef
+ 
+@@ -306,6 +306,10 @@
+             rf"\GreBeginScore{{{digest}}}{{{max(tops or heights)}}}{{{min(bottoms or heights)}}}{{0}}{{0}}{{}}{{{document.metadata.staff_lines}}}"
+             rf"{{\GreInitialClefPosition{{{clef.line}}}{{0}}}}%",
+         ])
++        labels = [_escape_tex(a.text) for a in document.annotations if a.placement == "above_initial"]
++        if labels:
++            top, bottom = (labels + [""])[:2]
++            lines.append(rf"\GreAnnotationLines{{{top}}}{{{bottom}}}%")
+         if document.metadata.mode:
+             mode = _escape_tex(document.metadata.mode)
+             rendered = rf"\GreModeNumber{{{mode[0]}}}{mode[1:]}" if mode[:1] in "12345678" else mode
